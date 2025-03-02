@@ -3,5 +3,14 @@ layout:
 - go.kubebuilder.io/v4
 projectName: research-job-operator
 repo: github.com/buljic/research-job-operator
-resources: []
+resources:
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: imad.dev
+  group: research
+  kind: ExperimentRun
+  path: github.com/buljic/research-job-operator/api/v1alpha1
+  version: v1alpha1
 version: "3"
