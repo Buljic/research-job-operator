@@ -1,0 +1,7 @@
+domain: imad.dev
+layout:
+- go.kubebuilder.io/v4
+projectName: research-job-operator
+repo: github.com/buljic/research-job-operator
+resources: []
+version: "3"
