@@ -5,6 +5,8 @@ import (
 	"flag"
 	"os"
 
+	researchv1alpha1 "github.com/buljic/research-job-operator/api/v1alpha1"
+	"github.com/buljic/research-job-operator/internal/controller"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -18,6 +20,7 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(researchv1alpha1.AddToScheme(scheme))
 }
 
 func main() {
@@ -71,6 +74,15 @@ func main() {
 	})
 	if err != nil {
 		ctrl.Log.Error(err, "unable to start manager")
+		os.Exit(1)
+	}
+
+	if err := (&controller.ExperimentRunReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorderFor("experimentrun-controller"),
+	}).SetupWithManager(mgr); err != nil {
+		ctrl.Log.Error(err, "unable to create ExperimentRun controller")
 		os.Exit(1)
 	}
 
