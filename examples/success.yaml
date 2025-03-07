@@ -1,0 +1,20 @@
+apiVersion: research.imad.dev/v1alpha1
+kind: ExperimentRun
+metadata:
+  name: demo-success
+spec:
+  image: busybox:1.36
+  command:
+    - sh
+    - -c
+    - |
+      echo "running reproducible experiment"
+      echo "writing artifacts to ${ARTIFACT_PATH}"
+  parallelism: 1
+  completions: 1
+  retries: 1
+  timeoutSeconds: 120
+  artifactPath: s3://research-results/demo-success
+  env:
+    DATASET_SIZE: small
+    TARGET_RPS: "12000"

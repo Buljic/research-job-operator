@@ -63,6 +63,10 @@ demo-failure:
 demo-timeout:
 	kubectl apply -f examples/timeout.yaml
 
+.PHONY: demo-parallel
+demo-parallel:
+	kubectl apply -f examples/parallel-run.yaml
+
 LOCALBIN ?= $(shell pwd)/bin
 $(LOCALBIN):
 	mkdir -p $(LOCALBIN)

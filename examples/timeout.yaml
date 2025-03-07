@@ -1,0 +1,19 @@
+apiVersion: research.imad.dev/v1alpha1
+kind: ExperimentRun
+metadata:
+  name: demo-timeout
+spec:
+  image: busybox:1.36
+  command:
+    - sh
+    - -c
+    - |
+      echo "simulating long experiment"
+      sleep 120
+  parallelism: 1
+  completions: 1
+  retries: 0
+  timeoutSeconds: 30
+  artifactPath: s3://research-results/demo-timeout
+  env:
+    FAILURE_MODE: timeout

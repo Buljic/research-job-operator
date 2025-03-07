@@ -1,0 +1,19 @@
+apiVersion: research.imad.dev/v1alpha1
+kind: ExperimentRun
+metadata:
+  name: demo-failure
+spec:
+  image: busybox:1.36
+  command:
+    - sh
+    - -c
+    - |
+      echo "simulating experiment failure"
+      exit 1
+  parallelism: 1
+  completions: 1
+  retries: 2
+  timeoutSeconds: 120
+  artifactPath: s3://research-results/demo-failure
+  env:
+    FAILURE_MODE: forced
