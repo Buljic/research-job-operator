@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
+	"time"
 
 	researchv1alpha1 "github.com/buljic/research-job-operator/api/v1alpha1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -55,7 +57,18 @@ func (r *ExperimentRunReconciler) Reconcile(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if isTerminalPhase(run.Status.Phase) {
+		return ctrl.Result{}, nil
+	}
 	if len(jobs) > 0 {
+		if r.hasTimedOut(run) {
+			return ctrl.Result{}, r.markTimedOut(ctx, run, jobs)
+		}
+
+		latest := jobs[len(jobs)-1]
+		if hasJobCondition(latest, batchv1.JobFailed) {
+			return r.reconcileFailedJob(ctx, run, jobs, latest)
+		}
 		return ctrl.Result{}, r.updateRunStatus(ctx, run, jobs)
 	}
 
@@ -75,6 +88,103 @@ func (r *ExperimentRunReconciler) Reconcile(
 	r.Recorder.Event(run, corev1.EventTypeNormal, "ExperimentRunStarted", run.Name)
 	r.Recorder.Event(run, corev1.EventTypeNormal, "JobCreated", job.Name)
 	return ctrl.Result{}, r.updateRunStatus(ctx, run, []batchv1.Job{*job})
+}
+
+func (r *ExperimentRunReconciler) reconcileFailedJob(
+	ctx context.Context,
+	run *researchv1alpha1.ExperimentRun,
+	jobs []batchv1.Job,
+	latest batchv1.Job,
+) (ctrl.Result, error) {
+	r.Recorder.Event(
+		run,
+		corev1.EventTypeWarning,
+		"JobFailed",
+		latest.Name,
+	)
+
+	attempt := attemptForJob(latest)
+	if attempt >= valueOrInt32(run.Spec.Retries, 1) {
+		return ctrl.Result{}, r.updateRunStatus(ctx, run, jobs)
+	}
+
+	nextAttempt := attempt + 1
+	job := r.buildJob(run, nextAttempt)
+	if err := controllerutil.SetControllerReference(run, job, r.Scheme); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.Create(ctx, job); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return ctrl.Result{}, err
+		}
+	}
+
+	r.Recorder.Eventf(
+		run,
+		corev1.EventTypeNormal,
+		"RetryScheduled",
+		"Scheduled retry attempt %d.",
+		nextAttempt,
+	)
+	jobs = append(jobs, *job)
+	return ctrl.Result{}, r.updateRunStatus(ctx, run, jobs)
+}
+
+func (r *ExperimentRunReconciler) markTimedOut(
+	ctx context.Context,
+	run *researchv1alpha1.ExperimentRun,
+	jobs []batchv1.Job,
+) error {
+	for i := range jobs {
+		job := &jobs[i]
+		if hasJobCondition(*job, batchv1.JobComplete) ||
+			hasJobCondition(*job, batchv1.JobFailed) {
+			continue
+		}
+		if err := r.Delete(ctx, job); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return err
+			}
+		}
+	}
+
+	next := run.Status.DeepCopy()
+	now := metav1.Now()
+	next.Phase = researchv1alpha1.ExperimentRunPhaseTimedOut
+	next.FinishedAt = &now
+	next.ArtifactLocation = run.Spec.ArtifactPath
+	next.Active = 0
+	next.Succeeded = 0
+	next.Failed = 0
+	for _, job := range jobs {
+		next.Succeeded += job.Status.Succeeded
+		next.Failed += job.Status.Failed
+	}
+	if next.StartedAt == nil {
+		next.StartedAt = startedAt(jobs, now)
+	}
+
+	meta.SetStatusCondition(&next.Conditions, metav1.Condition{
+		Type:               researchv1alpha1.ConditionTimedOut,
+		Status:             metav1.ConditionTrue,
+		ObservedGeneration: run.Generation,
+		Reason:             "TimeoutExceeded",
+		Message:            "Experiment exceeded timeoutSeconds.",
+	})
+
+	updated := run.DeepCopy()
+	updated.Status = *next
+	if err := r.Status().Update(ctx, updated); err != nil {
+		return err
+	}
+
+	r.Recorder.Event(
+		run,
+		corev1.EventTypeWarning,
+		"ExperimentRunFailed",
+		"Experiment timed out.",
+	)
+	return nil
 }
 
 func (r *ExperimentRunReconciler) jobsForRun(
@@ -170,11 +280,12 @@ func (r *ExperimentRunReconciler) updateRunStatus(
 	reason := "JobsRunning"
 	message := "Experiment jobs are running."
 
-	if anyJobComplete(jobs) {
+	latest := jobs[len(jobs)-1]
+	if hasJobCondition(latest, batchv1.JobComplete) {
 		phase = researchv1alpha1.ExperimentRunPhaseCompleted
 		reason = "AllJobsSucceeded"
 		message = "Experiment completed successfully."
-	} else if anyJobFailed(jobs) {
+	} else if hasJobCondition(latest, batchv1.JobFailed) {
 		phase = researchv1alpha1.ExperimentRunPhaseFailed
 		reason = "JobFailed"
 		message = "Experiment job failed."
@@ -234,24 +345,6 @@ func startedAt(jobs []batchv1.Job, fallback metav1.Time) *metav1.Time {
 	return &start
 }
 
-func anyJobComplete(jobs []batchv1.Job) bool {
-	for _, job := range jobs {
-		if hasJobCondition(job, batchv1.JobComplete) {
-			return true
-		}
-	}
-	return false
-}
-
-func anyJobFailed(jobs []batchv1.Job) bool {
-	for _, job := range jobs {
-		if hasJobCondition(job, batchv1.JobFailed) {
-			return true
-		}
-	}
-	return false
-}
-
 func hasJobCondition(job batchv1.Job, conditionType batchv1.JobConditionType) bool {
 	for _, condition := range job.Status.Conditions {
 		if condition.Type == conditionType &&
@@ -307,6 +400,33 @@ func valueOrInt32(value *int32, fallback int32) int32 {
 		return fallback
 	}
 	return *value
+}
+
+func valueOrInt64(value *int64, fallback int64) int64 {
+	if value == nil || *value == 0 {
+		return fallback
+	}
+	return *value
+}
+
+func (r *ExperimentRunReconciler) hasTimedOut(
+	run *researchv1alpha1.ExperimentRun,
+) bool {
+	if run.Status.StartedAt == nil {
+		return false
+	}
+	timeout := valueOrInt64(run.Spec.TimeoutSeconds, 600)
+	deadline := run.Status.StartedAt.Add(time.Duration(timeout) * time.Second)
+	return time.Now().After(deadline)
+}
+
+func attemptForJob(job batchv1.Job) int32 {
+	value := job.Labels[jobAttemptLabel]
+	attempt, err := strconv.Atoi(value)
+	if err != nil {
+		return 0
+	}
+	return int32(attempt)
 }
 
 func (r *ExperimentRunReconciler) SetupWithManager(
