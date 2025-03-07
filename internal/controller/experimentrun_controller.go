@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sort"
 
 	researchv1alpha1 "github.com/buljic/research-job-operator/api/v1alpha1"
@@ -10,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	meta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -54,7 +56,7 @@ func (r *ExperimentRunReconciler) Reconcile(
 		return ctrl.Result{}, err
 	}
 	if len(jobs) > 0 {
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.updateRunStatus(ctx, run, jobs)
 	}
 
 	job := r.buildJob(run, 0)
@@ -70,8 +72,9 @@ func (r *ExperimentRunReconciler) Reconcile(
 	}
 
 	logger.Info("created experiment job", "job", job.Name)
+	r.Recorder.Event(run, corev1.EventTypeNormal, "ExperimentRunStarted", run.Name)
 	r.Recorder.Event(run, corev1.EventTypeNormal, "JobCreated", job.Name)
-	return ctrl.Result{}, nil
+	return ctrl.Result{}, r.updateRunStatus(ctx, run, []batchv1.Job{*job})
 }
 
 func (r *ExperimentRunReconciler) jobsForRun(
@@ -138,6 +141,143 @@ func (r *ExperimentRunReconciler) buildJob(
 				},
 			},
 		},
+	}
+}
+
+func (r *ExperimentRunReconciler) updateRunStatus(
+	ctx context.Context,
+	run *researchv1alpha1.ExperimentRun,
+	jobs []batchv1.Job,
+) error {
+	next := run.Status.DeepCopy()
+	next.ArtifactLocation = run.Spec.ArtifactPath
+	next.Active = 0
+	next.Succeeded = 0
+	next.Failed = 0
+
+	for _, job := range jobs {
+		next.Active += job.Status.Active
+		next.Succeeded += job.Status.Succeeded
+		next.Failed += job.Status.Failed
+	}
+
+	now := metav1.Now()
+	if next.StartedAt == nil {
+		next.StartedAt = startedAt(jobs, now)
+	}
+
+	phase := researchv1alpha1.ExperimentRunPhaseRunning
+	reason := "JobsRunning"
+	message := "Experiment jobs are running."
+
+	if anyJobComplete(jobs) {
+		phase = researchv1alpha1.ExperimentRunPhaseCompleted
+		reason = "AllJobsSucceeded"
+		message = "Experiment completed successfully."
+	} else if anyJobFailed(jobs) {
+		phase = researchv1alpha1.ExperimentRunPhaseFailed
+		reason = "JobFailed"
+		message = "Experiment job failed."
+	}
+
+	next.Phase = phase
+	if isTerminalPhase(phase) && next.FinishedAt == nil {
+		next.FinishedAt = &now
+	}
+
+	conditionType := conditionForPhase(phase)
+	meta.SetStatusCondition(&next.Conditions, metav1.Condition{
+		Type:               conditionType,
+		Status:             metav1.ConditionTrue,
+		ObservedGeneration: run.Generation,
+		Reason:             reason,
+		Message:            message,
+	})
+
+	if reflect.DeepEqual(run.Status, *next) {
+		return nil
+	}
+
+	updated := run.DeepCopy()
+	updated.Status = *next
+	if err := r.Status().Update(ctx, updated); err != nil {
+		return err
+	}
+
+	switch phase {
+	case researchv1alpha1.ExperimentRunPhaseCompleted:
+		r.Recorder.Event(
+			run,
+			corev1.EventTypeNormal,
+			"ExperimentRunCompleted",
+			"Experiment completed successfully.",
+		)
+	case researchv1alpha1.ExperimentRunPhaseFailed:
+		r.Recorder.Event(
+			run,
+			corev1.EventTypeWarning,
+			"ExperimentRunFailed",
+			"Experiment job failed.",
+		)
+	}
+	return nil
+}
+
+func startedAt(jobs []batchv1.Job, fallback metav1.Time) *metav1.Time {
+	if len(jobs) == 0 {
+		return &fallback
+	}
+	start := jobs[0].CreationTimestamp
+	if start.IsZero() {
+		start = fallback
+	}
+	return &start
+}
+
+func anyJobComplete(jobs []batchv1.Job) bool {
+	for _, job := range jobs {
+		if hasJobCondition(job, batchv1.JobComplete) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyJobFailed(jobs []batchv1.Job) bool {
+	for _, job := range jobs {
+		if hasJobCondition(job, batchv1.JobFailed) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasJobCondition(job batchv1.Job, conditionType batchv1.JobConditionType) bool {
+	for _, condition := range job.Status.Conditions {
+		if condition.Type == conditionType &&
+			condition.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
+}
+
+func isTerminalPhase(phase researchv1alpha1.ExperimentRunPhase) bool {
+	return phase == researchv1alpha1.ExperimentRunPhaseCompleted ||
+		phase == researchv1alpha1.ExperimentRunPhaseFailed ||
+		phase == researchv1alpha1.ExperimentRunPhaseTimedOut
+}
+
+func conditionForPhase(phase researchv1alpha1.ExperimentRunPhase) string {
+	switch phase {
+	case researchv1alpha1.ExperimentRunPhaseCompleted:
+		return researchv1alpha1.ConditionCompleted
+	case researchv1alpha1.ExperimentRunPhaseFailed:
+		return researchv1alpha1.ConditionFailed
+	case researchv1alpha1.ExperimentRunPhaseTimedOut:
+		return researchv1alpha1.ConditionTimedOut
+	default:
+		return researchv1alpha1.ConditionRunning
 	}
 }
 
