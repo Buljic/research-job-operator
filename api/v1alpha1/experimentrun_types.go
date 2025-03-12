@@ -6,11 +6,11 @@ import (
 )
 
 const (
-	ExperimentRunPhasePending  ExperimentRunPhase = "Pending"
-	ExperimentRunPhaseRunning  ExperimentRunPhase = "Running"
+	ExperimentRunPhasePending   ExperimentRunPhase = "Pending"
+	ExperimentRunPhaseRunning   ExperimentRunPhase = "Running"
 	ExperimentRunPhaseCompleted ExperimentRunPhase = "Completed"
-	ExperimentRunPhaseFailed   ExperimentRunPhase = "Failed"
-	ExperimentRunPhaseTimedOut ExperimentRunPhase = "TimedOut"
+	ExperimentRunPhaseFailed    ExperimentRunPhase = "Failed"
+	ExperimentRunPhaseTimedOut  ExperimentRunPhase = "TimedOut"
 
 	ConditionRunning   = "Running"
 	ConditionCompleted = "Completed"
@@ -106,7 +106,7 @@ type ExperimentRunStatus struct {
 
 // ExperimentRun is the Schema for reproducible experiment jobs.
 type ExperimentRun struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	Spec   ExperimentRunSpec   `json:"spec,omitempty"`
