@@ -55,6 +55,74 @@ spec:
             description: ExperimentRunSpec defines the desired state of an experiment
               workload.
             properties:
+              artifact:
+                description: Artifact configures optional artifact persistence and
+                  upload.
+                properties:
+                  destination:
+                    description: Destination is the S3-compatible artifact destination.
+                    type: string
+                  localPath:
+                    description: LocalPath is the path mounted into experiment pods
+                      for artifact output.
+                    type: string
+                  pvc:
+                    description: PVC configures the artifact volume.
+                    properties:
+                      storage:
+                        description: Storage is the requested PVC capacity.
+                        type: string
+                      storageClassName:
+                        description: StorageClassName selects a storage class. Empty
+                          uses the cluster default.
+                        type: string
+                    type: object
+                  retention:
+                    description: Retention controls whether the artifact PVC is kept
+                      after completion.
+                    enum:
+                    - Retain
+                    - Delete
+                    type: string
+                  upload:
+                    description: Upload configures optional S3-compatible upload.
+                    properties:
+                      backoffLimit:
+                        description: BackoffLimit controls Kubernetes retries for
+                          the upload Job.
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      enabled:
+                        description: Enabled controls whether artifact upload resources
+                          are created.
+                        type: boolean
+                      endpointSecretRef:
+                        description: EndpointSecretRef identifies S3-compatible endpoint
+                          credentials.
+                        properties:
+                          accessKeyIDKey:
+                            description: AccessKeyIDKey is the key containing the
+                              access key id.
+                            type: string
+                          endpointKey:
+                            description: EndpointKey is the key containing the endpoint
+                              URL.
+                            type: string
+                          name:
+                            description: Name is the Secret name in the ExperimentRun
+                              namespace.
+                            type: string
+                          secretAccessKeyKey:
+                            description: SecretAccessKeyKey is the key containing
+                              the secret access key.
+                            type: string
+                        type: object
+                      image:
+                        description: Image is the uploader image.
+                        type: string
+                    type: object
+                type: object
               artifactPath:
                 description: ArtifactPath is the location where experiment output
                   is expected.
@@ -107,6 +175,12 @@ spec:
                 type: integer
               artifactLocation:
                 description: ArtifactLocation echoes the resolved artifact location.
+                type: string
+              artifactPVC:
+                description: ArtifactPVC records the PVC used for artifact collection.
+                type: string
+              artifactUploadJob:
+                description: ArtifactUploadJob records the Job used for artifact upload.
                 type: string
               conditions:
                 description: Conditions describe important lifecycle transitions.
