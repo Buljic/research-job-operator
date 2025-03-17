@@ -6,14 +6,12 @@ all: test
 
 .PHONY: manifests
 manifests: controller-gen
-	$(CONTROLLER_GEN) rbac:roleName=manager-role crd \
-		paths="./..." \
-		output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" crd paths=./api/v1alpha1 output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" rbac:roleName=research-job-operator-manager-role paths=./internal/controller output:rbac:artifacts:config=config/rbac
 
 .PHONY: generate
 generate: controller-gen
-	$(CONTROLLER_GEN) object:headerFile="hack/boilerplate.go.txt" \
-		paths="./..."
+	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths=./api/v1alpha1
 
 .PHONY: fmt
 fmt:
@@ -67,14 +65,11 @@ demo-timeout:
 demo-parallel:
 	kubectl apply -f examples/parallel-run.yaml
 
-LOCALBIN ?= $(shell pwd)/bin
-$(LOCALBIN):
-	mkdir -p $(LOCALBIN)
-
-CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
+GOPATH ?= $(shell go env GOPATH)
+CONTROLLER_GEN ?= $(GOPATH)/bin/controller-gen.exe
 CONTROLLER_TOOLS_VERSION ?= v0.17.1
 
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN)
-$(CONTROLLER_GEN): $(LOCALBIN)
+$(CONTROLLER_GEN):
 	go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)

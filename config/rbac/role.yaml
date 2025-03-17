@@ -1,38 +1,39 @@
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: research-job-operator-manager-role
 rules:
-  - apiGroups:
-      - research.imad.dev
-    resources:
-      - experimentruns
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - research.imad.dev
-    resources:
-      - experimentruns/status
-    verbs:
-      - get
-      - update
-      - patch
-  - apiGroups:
-      - batch
-    resources:
-      - jobs
-    verbs:
-      - create
-      - delete
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - ""
-    resources:
-      - events
-    verbs:
-      - create
-      - patch
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - research.imad.dev
+  resources:
+  - experimentruns
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - research.imad.dev
+  resources:
+  - experimentruns/status
+  verbs:
+  - get
+  - patch
+  - update
