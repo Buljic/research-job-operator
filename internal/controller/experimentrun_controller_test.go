@@ -119,6 +119,105 @@ func TestReconcileMarksTimedOut(t *testing.T) {
 	}
 }
 
+func TestReconcileCreatesArtifactPVCAndMountedJob(t *testing.T) {
+	ctx := context.Background()
+	run := artifactExperimentRun("demo-artifacts")
+	reconciler := testReconciler(t, run)
+
+	_, err := reconciler.Reconcile(ctx, requestFor(run))
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := reconciler.Get(ctx, client.ObjectKey{
+		Namespace: run.Namespace,
+		Name:      "demo-artifacts-artifacts",
+	}, pvc); err != nil {
+		t.Fatalf("get pvc: %v", err)
+	}
+
+	job := &batchv1.Job{}
+	if err := reconciler.Get(ctx, client.ObjectKey{
+		Namespace: run.Namespace,
+		Name:      "demo-artifacts-attempt-0",
+	}, job); err != nil {
+		t.Fatalf("get job: %v", err)
+	}
+	container := job.Spec.Template.Spec.Containers[0]
+	if len(container.VolumeMounts) != 1 {
+		t.Fatalf("volume mounts = %d, want 1", len(container.VolumeMounts))
+	}
+	if container.VolumeMounts[0].MountPath != "/artifacts" {
+		t.Fatalf("mount path = %q, want /artifacts", container.VolumeMounts[0].MountPath)
+	}
+}
+
+func TestReconcileSchedulesArtifactUploadAfterSuccess(t *testing.T) {
+	ctx := context.Background()
+	run := artifactExperimentRun("demo-upload")
+	run.Status.StartedAt = &metav1.Time{Time: time.Now().Add(-time.Minute)}
+
+	succeeded := jobFor(run, 0)
+	succeeded.Status.Conditions = []batchv1.JobCondition{
+		{Type: batchv1.JobComplete, Status: corev1.ConditionTrue},
+	}
+
+	reconciler := testReconciler(t, run, succeeded)
+	_, err := reconciler.Reconcile(ctx, requestFor(run))
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	upload := &batchv1.Job{}
+	if err := reconciler.Get(ctx, client.ObjectKey{
+		Namespace: run.Namespace,
+		Name:      "demo-upload-upload-artifacts",
+	}, upload); err != nil {
+		t.Fatalf("get upload job: %v", err)
+	}
+	if role := upload.Labels[jobRoleLabel]; role != artifactJobRole {
+		t.Fatalf("upload role = %q, want %q", role, artifactJobRole)
+	}
+
+	updated := &researchv1alpha1.ExperimentRun{}
+	if err := reconciler.Get(ctx, requestFor(run).NamespacedName, updated); err != nil {
+		t.Fatalf("get run: %v", err)
+	}
+	if updated.Status.Phase != researchv1alpha1.ExperimentRunPhaseArtifacts {
+		t.Fatalf("phase = %q, want CollectingArtifacts", updated.Status.Phase)
+	}
+}
+
+func TestReconcileCompletesAfterArtifactUpload(t *testing.T) {
+	ctx := context.Background()
+	run := artifactExperimentRun("demo-upload-complete")
+	run.Status.StartedAt = &metav1.Time{Time: time.Now().Add(-time.Minute)}
+
+	succeeded := jobFor(run, 0)
+	succeeded.Status.Conditions = []batchv1.JobCondition{
+		{Type: batchv1.JobComplete, Status: corev1.ConditionTrue},
+	}
+	upload := uploadJobFor(run)
+	upload.Status.Conditions = []batchv1.JobCondition{
+		{Type: batchv1.JobComplete, Status: corev1.ConditionTrue},
+	}
+
+	reconciler := testReconciler(t, run, succeeded, upload)
+	_, err := reconciler.Reconcile(ctx, requestFor(run))
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	updated := &researchv1alpha1.ExperimentRun{}
+	if err := reconciler.Get(ctx, requestFor(run).NamespacedName, updated); err != nil {
+		t.Fatalf("get run: %v", err)
+	}
+	if updated.Status.Phase != researchv1alpha1.ExperimentRunPhaseCompleted {
+		t.Fatalf("phase = %q, want Completed", updated.Status.Phase)
+	}
+}
+
 func testReconciler(
 	t *testing.T,
 	objects ...client.Object,
@@ -153,9 +252,10 @@ func experimentRun(name string) *researchv1alpha1.ExperimentRun {
 			Kind:       "ExperimentRun",
 		},
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: "default",
-			UID:       types.UID(name + "-uid"),
+			Name:       name,
+			Namespace:  "default",
+			UID:        types.UID(name + "-uid"),
+			Finalizers: []string{experimentRunFinalizer},
 		},
 		Spec: researchv1alpha1.ExperimentRunSpec{
 			Image:          "busybox:1.36",
@@ -172,9 +272,42 @@ func experimentRun(name string) *researchv1alpha1.ExperimentRun {
 	}
 }
 
+func artifactExperimentRun(name string) *researchv1alpha1.ExperimentRun {
+	run := experimentRun(name)
+	enabled := true
+	backoffLimit := int32(1)
+	run.Spec.Artifact = &researchv1alpha1.ExperimentRunArtifactSpec{
+		LocalPath:   "/artifacts",
+		Destination: "s3://research-results/" + name,
+		Retention:   researchv1alpha1.ArtifactRetentionRetain,
+		PVC: &researchv1alpha1.ExperimentRunArtifactPVCSpec{
+			Storage: "1Gi",
+		},
+		Upload: &researchv1alpha1.ExperimentRunArtifactUploadSpec{
+			Enabled:      &enabled,
+			Image:        "minio/mc:RELEASE.2024-11-21T17-21-54Z",
+			BackoffLimit: &backoffLimit,
+			EndpointSecretRef: &researchv1alpha1.ArtifactEndpointSecretRef{
+				Name:               "artifact-s3",
+				EndpointKey:        "endpoint",
+				AccessKeyIDKey:     "accessKeyID",
+				SecretAccessKeyKey: "secretAccessKey",
+			},
+		},
+	}
+	return run
+}
+
 func jobFor(run *researchv1alpha1.ExperimentRun, attempt int32) *batchv1.Job {
 	reconciler := &ExperimentRunReconciler{Scheme: runtime.NewScheme()}
 	job := reconciler.buildJob(run, attempt)
+	job.CreationTimestamp = metav1.Now()
+	return job
+}
+
+func uploadJobFor(run *researchv1alpha1.ExperimentRun) *batchv1.Job {
+	reconciler := &ExperimentRunReconciler{Scheme: runtime.NewScheme()}
+	job := reconciler.buildUploadJob(run)
 	job.CreationTimestamp = metav1.Now()
 	return job
 }
