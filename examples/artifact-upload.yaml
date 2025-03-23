@@ -1,0 +1,31 @@
+apiVersion: research.imad.dev/v1alpha1
+kind: ExperimentRun
+metadata:
+  name: demo-artifact-upload
+spec:
+  image: busybox:1.36
+  command:
+    - sh
+    - -c
+    - |
+      mkdir -p /artifacts
+      echo "experiment result from ${HOSTNAME}" > /artifacts/result.txt
+  parallelism: 1
+  completions: 1
+  retries: 1
+  timeoutSeconds: 180
+  artifactPath: s3://research-results/demo-artifact-upload
+  artifact:
+    localPath: /artifacts
+    destination: s3://research-results/demo-artifact-upload
+    retention: Retain
+    pvc:
+      storage: 1Gi
+    upload:
+      enabled: true
+      image: minio/mc:RELEASE.2024-11-21T17-21-54Z
+      backoffLimit: 1
+      endpointSecretRef:
+        name: artifact-s3
+  env:
+    DATASET_SIZE: small
