@@ -1,0 +1,13 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: research-job-operator-serving-cert
+  namespace: research-job-operator-system
+spec:
+  dnsNames:
+    - research-job-operator-webhook-service.research-job-operator-system.svc
+    - research-job-operator-webhook-service.research-job-operator-system.svc.cluster.local
+  issuerRef:
+    kind: Issuer
+    name: research-job-operator-selfsigned-issuer
+  secretName: research-job-operator-webhook-server-cert

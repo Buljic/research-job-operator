@@ -1,0 +1,7 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: research-job-operator-selfsigned-issuer
+  namespace: research-job-operator-system
+spec:
+  selfSigned: {}

@@ -1,0 +1,7 @@
+resources:
+- manifests.yaml
+- service.yaml
+
+patches:
+- path: mutating-webhook-service-patch.yaml
+- path: validating-webhook-service-patch.yaml

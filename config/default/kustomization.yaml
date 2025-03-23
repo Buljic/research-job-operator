@@ -1,5 +1,7 @@
 resources:
 - namespace.yaml
+- ../certmanager
 - ../manager
 - ../rbac
 - ../crd
+- ../webhook

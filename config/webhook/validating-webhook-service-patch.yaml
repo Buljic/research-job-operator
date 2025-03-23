@@ -1,0 +1,12 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: validating-webhook-configuration
+  annotations:
+    cert-manager.io/inject-ca-from: research-job-operator-system/research-job-operator-serving-cert
+webhooks:
+  - name: vexperimentrun.kb.io
+    clientConfig:
+      service:
+        name: research-job-operator-webhook-service
+        namespace: research-job-operator-system

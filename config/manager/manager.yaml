@@ -20,6 +20,10 @@ spec:
             - /manager
           image: ghcr.io/buljic/research-job-operator:latest
           imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9443
+              name: webhook-server
+              protocol: TCP
           livenessProbe:
             httpGet:
               path: /healthz
@@ -45,7 +49,15 @@ spec:
             capabilities:
               drop:
                 - ALL
+          volumeMounts:
+            - mountPath: /tmp/k8s-webhook-server/serving-certs
+              name: webhook-certs
+              readOnly: true
       securityContext:
         runAsNonRoot: true
       serviceAccountName: research-job-operator-controller-manager
       terminationGracePeriodSeconds: 10
+      volumes:
+        - name: webhook-certs
+          secret:
+            secretName: research-job-operator-webhook-server-cert

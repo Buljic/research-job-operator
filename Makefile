@@ -1,17 +1,20 @@
 IMG ?= ghcr.io/buljic/research-job-operator:latest
 KIND_CLUSTER ?= research-job-operator
+CERT_MANAGER_VERSION ?= v1.16.3
+GO_CACHE_DIR ?= $(CURDIR)/.gocache
 
 .PHONY: all
 all: test
 
 .PHONY: manifests
 manifests: controller-gen
-	"$(CONTROLLER_GEN)" crd paths=./api/v1alpha1 output:crd:artifacts:config=config/crd/bases
-	"$(CONTROLLER_GEN)" rbac:roleName=research-job-operator-manager-role paths=./internal/controller output:rbac:artifacts:config=config/rbac
+	$(GO_ENV) "$(CONTROLLER_GEN)" crd paths=./api/v1alpha1 output:crd:artifacts:config=config/crd/bases
+	$(GO_ENV) "$(CONTROLLER_GEN)" rbac:roleName=research-job-operator-manager-role paths=./internal/controller output:rbac:artifacts:config=config/rbac
+	$(GO_ENV) "$(CONTROLLER_GEN)" webhook paths=./api/v1alpha1 output:artifacts:config=config/webhook
 
 .PHONY: generate
 generate: controller-gen
-	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths=./api/v1alpha1
+	$(GO_ENV) "$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt" paths=./api/v1alpha1
 
 .PHONY: fmt
 fmt:
@@ -19,11 +22,11 @@ fmt:
 
 .PHONY: vet
 vet:
-	go vet ./...
+	$(GO_ENV) go vet ./...
 
 .PHONY: test
 test: fmt vet
-	go test ./...
+	$(GO_ENV) go test ./...
 
 .PHONY: kind-up
 kind-up:
@@ -32,6 +35,10 @@ kind-up:
 .PHONY: install
 install: manifests
 	kubectl apply -k config/crd
+
+.PHONY: install-cert-manager
+install-cert-manager:
+	kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/$(CERT_MANAGER_VERSION)/cert-manager.yaml
 
 .PHONY: deploy
 deploy: manifests
@@ -65,11 +72,29 @@ demo-timeout:
 demo-parallel:
 	kubectl apply -f examples/parallel-run.yaml
 
+.PHONY: demo-minio
+demo-minio:
+	kubectl apply -f examples/minio.yaml
+
+.PHONY: demo-artifact
+demo-artifact:
+	kubectl apply -f examples/artifact-upload.yaml
+
+.PHONY: e2e-kind
+e2e-kind:
+	pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-kind.ps1 -ClusterName $(KIND_CLUSTER) -Image $(IMG) -CertManagerVersion $(CERT_MANAGER_VERSION)
+
 GOPATH ?= $(shell go env GOPATH)
+ifeq ($(OS),Windows_NT)
 CONTROLLER_GEN ?= $(GOPATH)/bin/controller-gen.exe
+GO_ENV ?= set GOCACHE=$(GO_CACHE_DIR)&&
+else
+CONTROLLER_GEN ?= $(GOPATH)/bin/controller-gen
+GO_ENV ?= GOCACHE="$(GO_CACHE_DIR)"
+endif
 CONTROLLER_TOOLS_VERSION ?= v0.17.1
 
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN)
 $(CONTROLLER_GEN):
-	go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
+	$(GO_ENV) go install sigs.k8s.io/controller-tools/cmd/controller-gen@$(CONTROLLER_TOOLS_VERSION)
