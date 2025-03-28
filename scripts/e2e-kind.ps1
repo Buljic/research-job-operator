@@ -1,7 +1,8 @@
 param(
     [string]$ClusterName = "research-job-operator",
     [string]$Image = "ghcr.io/buljic/research-job-operator:e2e",
-    [string]$CertManagerVersion = "v1.16.3"
+    [string]$CertManagerVersion = "v1.16.3",
+    [string]$NodeImage = "kindest/node:v1.32.2"
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,7 +18,7 @@ function Wait-ForCondition {
 }
 
 if (-not (kind get clusters | Select-String -SimpleMatch $ClusterName)) {
-    kind create cluster --name $ClusterName
+    kind create cluster --name $ClusterName --image $NodeImage
 }
 
 kubectl cluster-info --context "kind-$ClusterName" | Out-Null

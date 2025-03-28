@@ -2,6 +2,7 @@ IMG ?= ghcr.io/buljic/research-job-operator:latest
 KIND_CLUSTER ?= research-job-operator
 CERT_MANAGER_VERSION ?= v1.16.3
 GO_CACHE_DIR ?= $(CURDIR)/.gocache
+KIND_NODE_IMAGE ?= kindest/node:v1.32.2
 
 .PHONY: all
 all: test
@@ -82,7 +83,7 @@ demo-artifact:
 
 .PHONY: e2e-kind
 e2e-kind:
-	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-kind.ps1 -ClusterName $(KIND_CLUSTER) -Image $(IMG) -CertManagerVersion $(CERT_MANAGER_VERSION)
+	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-kind.ps1 -ClusterName $(KIND_CLUSTER) -Image $(IMG) -CertManagerVersion $(CERT_MANAGER_VERSION) -NodeImage $(KIND_NODE_IMAGE)
 
 GOPATH ?= $(shell go env GOPATH)
 ifeq ($(OS),Windows_NT)
