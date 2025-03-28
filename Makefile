@@ -82,15 +82,17 @@ demo-artifact:
 
 .PHONY: e2e-kind
 e2e-kind:
-	pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-kind.ps1 -ClusterName $(KIND_CLUSTER) -Image $(IMG) -CertManagerVersion $(CERT_MANAGER_VERSION)
+	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/e2e-kind.ps1 -ClusterName $(KIND_CLUSTER) -Image $(IMG) -CertManagerVersion $(CERT_MANAGER_VERSION)
 
 GOPATH ?= $(shell go env GOPATH)
 ifeq ($(OS),Windows_NT)
 CONTROLLER_GEN ?= $(GOPATH)/bin/controller-gen.exe
 GO_ENV ?= set GOCACHE=$(GO_CACHE_DIR)&&
+POWERSHELL ?= powershell
 else
 CONTROLLER_GEN ?= $(GOPATH)/bin/controller-gen
 GO_ENV ?= GOCACHE="$(GO_CACHE_DIR)"
+POWERSHELL ?= pwsh
 endif
 CONTROLLER_TOOLS_VERSION ?= v0.17.1
 
